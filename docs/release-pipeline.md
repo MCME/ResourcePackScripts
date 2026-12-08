@@ -201,7 +201,7 @@ The launcher, the release scripts and the wrapper are in this repository, under 
 
 ### Sodium packs: `releaseVanillaSodium.sh` (six zips)
 
-Used by Human and Mordor. `<Pack>` is the pack's name in the config, for example `Human`. The server's checkout of the pack is the folder `<Pack>-Sodium`.
+Used by Human, Mordor and Paths of the Dead. `<Pack>` is the pack's name in the config, for example `Human`. The server's checkout of the pack is the folder `<Pack>-Sodium`.
 
 Before the first step, the script checks its arguments and asks GitHub whether the tag exists. On production a tag that exists stops it there, and nothing is built.
 
@@ -231,7 +231,7 @@ flowchart LR
 
 ### Vanilla-only packs: `releaseGeneral.sh` (two zips)
 
-Used by Rohan, Lothlorien, Dwarven and, for now, Paths of the Dead. There's no conversion: the pack is zipped as it is. The server's checkout is the folder `<Pack>-Vanilla`.
+Used by Rohan, Lothlorien and Dwarven. There's no conversion: the pack is zipped as it is. The server's checkout is the folder `<Pack>-Vanilla`.
 
 | Step | What happens | Output |
 |---|---|---|
@@ -316,6 +316,6 @@ Measured on the RP server in September and October 2026:
 |---|---|---|---|---|
 | Human | `releaseVanillaSodium.sh` | 5 min 10 s – 5 min 40 s | about 3½ min | about 2 min |
 | Mordor | `releaseVanillaSodium.sh` | about 2 min 15 s | about 1 min 20 s | under 1 min |
-| Paths of the Dead | `releaseGeneral.sh` | a few seconds | | |
+| Paths of the Dead | `releaseVanillaSodium.sh` | not measured yet | | |
 
 Almost all the time goes to generateVanilla baking the `.obj` models with objmc, once for Vanilla and once for Lite. Zipping and uploading take seconds.

@@ -281,21 +281,17 @@ For a pack that so far is zipped as it is, and now gets `.obj` models.
 
 ## The packs in the pipeline today
 
-As of October 2026. The pack name is the name in the server config, with its exact capitals. Staff type its first letters.
+As of December 2026. The pack name is the name in the server config, with its exact capitals. Staff type its first letters.
 
 | Pack | Type | Kind | Test (RP server): branch → release repo | Production: branch → release repo |
 |---|---|---|---|---|
 | Human | `h` | Sodium | `MCME/RP-Human` `development` → `EriolEandur/RP-Gondor` | `MCME/RP-Human` `master` → `MCME/RP-Human` |
 | Mordor | `m` | Sodium | `MCME/RP-Mordor` `development` → `EriolEandur/RP-Mordor` | `MCME/RP-Mordor` `master` → `MCME/RP-Mordor` |
-| Paths of the Dead | `p` | vanilla-only, see below | `MCME/RP-Human` `dev/PathofTheDead` → `EriolEandur/RP-Gondor`, as `Pathsofthedead` | `MCME/RP-Human` `PathOfTheDead` → `MCME/RP-Human`, as `PathsOfTheDead` |
+| Paths of the Dead | `p` | Sodium | `MCME/RP-PathOfTheDead` `development` → `EriolEandur/RP-Gondor`, as `Pathsofthedead` | `MCME/RP-PathOfTheDead` `master` → `MCME/RP-PathOfTheDead`, as `Pathsofthedead` |
 | Dwarven | `d` | vanilla-only | `MCME/RP-Dwarven` `development` → `EriolEandur/RP-Moria` | `MCME/RP-Dwarven` `master` → `MCME/RP-Dwarven` |
 | Erebor | `er` | vanilla-only | `MCME/RP-Dwarven` `erebor` → `EriolEandur/RP-Moria` | — |
 | Rohan | `r` | vanilla-only | `MCME/RP-Rohan` `development` → `EriolEandur/RP-Rohan` | `MCME/RP-Rohan` `master` → `MCME/RP-Rohan` |
 | Lothlorien | `l` | vanilla-only | `MCME/RP-Lothlorien` `development` → `EriolEandur/RP-Lothlorien` | `MCME/RP-Lothlorien` `master` → `MCME/RP-Lothlorien` |
-
-`MCME/RP-PathOfTheDead` exists, but the pipeline doesn't build from it yet. Paths of the Dead is still built from RP-Human branches.
-
-**Paths of the Dead is being turned into a Sodium pack.** Since October 2026 its test branch has `mcme:` models, but it is still released as a vanilla-only pack and its `.gitignore` ignores `*.obj`. Until it goes through [Turn a vanilla-only pack into a Sodium pack](#turn-a-vanilla-only-pack-into-a-sodium-pack), those blocks show as missing models.
 
 ## Known limits
 
