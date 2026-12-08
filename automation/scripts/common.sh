@@ -89,7 +89,7 @@ check_release() {
 # the release
 pull_pack() {
     # Not the folder's own branch: some packs build another one, such as
-    # Paths of the Dead from a branch of RP-Human
+    # Erebor from RP-Dwarven's erebor branch
     to_stage_branch="switches it to the branch this stage builds for the pack, which docs/pack-repository.md lists"
     # A copy of the pack, not a checkout
     [ -e "$1/.git" ] \
