@@ -179,3 +179,43 @@ def test_compile_passes_a_good_shader(pack):
     _shader(pack, "minecraft", "core/terrain.fsh", "#version 330\nout vec4 c;\nvoid main() { c = vec4(1.0); }\n")
     report = shader_check.compile_pack(pack, shader_check.Sources(pack, {}), GLSLANG)
     assert report.problems == [] and len(report.notes) == 2  # without and with ALPHA_CUTOUT
+
+
+def test_each_game_version_loads_the_newest_overlay_from_at_or_below_it():
+    assert shader_check.overlay_for("26.2") is None
+    assert shader_check.overlay_for("26.3") == "mc26_3"
+    assert shader_check.overlay_for("26.3.2") == "mc26_3"
+    assert shader_check.overlay_for("26.4.1") == "mc26_4"
+    assert shader_check.overlay_for("26.5") == "mc26_4"
+
+
+def test_26_4_compiles_terrain_with_its_own_defines():
+    terrain = shader_check.spirv_defines("26.4.1")[("minecraft", "core/terrain")]
+    assert all("PER_FACE_INCREMENT 2" in d for d in terrain)
+    assert any("CHECK_WATER_MASK" in d and "OIT_ACCUMULATE" in d for d in terrain)
+    assert any("CLOUDS_IN_FOG" in d for d in terrain)
+    assert not any("OIT_WAVELET_RANK 2" in d for d in terrain)
+    assert shader_check.spirv_defines("26.3") is shader_check.SPIRV_DEFINES
+
+
+VERTEX_26_4 = ("#version 330\n#ifdef MULTIDRAW_TERRAIN\nlayout(location = 0) in ivec3 ChunkPosition;\n#endif\n"
+               "layout(location = 0) out vec4 c;\nvoid main() { c = vec4(0.0); gl_Position = vec4(0.0); }\n")
+FRAGMENT = "#version 330\nlayout(location = 0) in vec4 c;\nlayout(location = 0) out vec4 o;\nvoid main() { o = c; }\n"
+
+
+@pytest.mark.skipif(GLSLANG is None, reason="glslang isn't installed")
+def test_interface_finds_an_attribute_the_game_no_longer_feeds():
+    old = ("#version 330\nlayout(location = 0) in vec3 Position;\nlayout(location = 0) out vec4 c;\n"
+           "void main() { c = vec4(Position, 1.0); gl_Position = c; }\n")
+    texts = {"vert": old, "frag": FRAGMENT}
+    assert shader_check.check_interface(GLSLANG, texts, VERTEX_26_4) == []
+    [problem] = shader_check.check_interface(GLSLANG, texts, VERTEX_26_4, every_attribute=True)
+    assert problem.startswith("attribute Position (location 0) isn't one the game feeds")
+
+
+@pytest.mark.skipif(GLSLANG is None, reason="glslang isn't installed")
+def test_interface_reads_the_stages_after_the_preprocessor():
+    # glslang refuses -E with -V: the check used to read nothing, and pass everything
+    vertex = "#version 330\nlayout(location = 1) out vec4 c;\nvoid main() { c = vec4(0.0); gl_Position = c; }\n"
+    [problem] = shader_check.check_interface(GLSLANG, {"vert": vertex, "frag": FRAGMENT})
+    assert problem == "location 0 (vec4 c) isn't written by the vertex shader"
