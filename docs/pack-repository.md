@@ -82,15 +82,24 @@ RP-<Name>/
   "pack": {
     "pack_format": 88,
     "min_format": 88,
-    "max_format": 88,
-    "description": "MCME Human v4.0.5 for MC 26.2"
+    "max_format": 999,
+    "description": "MCME Human v4.0.5 for MC 26.2-26.4+"
+  },
+  "overlays": {
+    "entries": [
+      {"min_format": 97, "max_format": 103, "directory": "mc26_3"},
+      {"min_format": 104, "max_format": 999, "directory": "mc26_4"}
+    ]
   }
 }
 ```
 
-- **The pack format must match the Minecraft version the pack is for**: 88 for 26.2.
+The scripts write the formats, the overlays and the description's version and `for MC …` part, so every pack has them the same way: `syncShaderBase.py` in the repository, and the build again. `generateVanilla/pack_meta.py` holds the rules. Run `python generateVanilla/pack_meta.py <pack> --check` to see what it would change.
+
+- **The pack is built for the servers' version**: format 88, 26.2.
+- **Each newer version that compiles shaders differently loads an overlay** (`mc26_3`, `mc26_4`) over `assets/`, up to the next overlay's first format. The newest overlay stays open, and so does the pack, since a minor release (26.4.1) usually works with it. An overlay is only listed when the pack has its folder.
 - **The description must be a plain string.** A text component (`{"text": …}`) stops generateVanilla with an error.
-- **Put the version in the description**, and update it before each release. Nothing does it for you.
+- **The description reads `<name> <version> for MC <oldest>-<newest>+`.** A release writes its tag in as the version, into every zip: the repository's version is only what a zip made straight from it shows. The Minecraft versions come from `generateVanilla/pack_formats.json`.
 - **If the description contains `Sodium`**, the Vanilla and Lite variants get `Vanilla` there instead, so players can tell them apart in the pack list. Without it, all three variants show the same description.
 - **Overlays:** a `1_…` folder only does something if `pack.mcmeta` lists it under `overlays`. RP-Human's `1_21_1/` isn't listed any more, so it ships without being used.
 

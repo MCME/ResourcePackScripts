@@ -490,8 +490,9 @@ def test_sync_writes_26_3_copies_and_points_26_3_at_them(pack):
     sky = (pack / OVERLAY_SHADERS / "core/sky.vsh").read_text()
     assert "#include <minecraft:fog.glsl>" in sky and "layout(location = 0) out float a;" in sky
     mcmeta = json.loads((pack / "pack.mcmeta").read_text())
-    assert mcmeta["pack"]["max_format"] == shader_base.OVERLAY_FORMAT
-    assert {"min_format": shader_base.OVERLAY_FORMAT, "max_format": shader_base.OVERLAY_FORMAT,
+    # the newest overlay the pack has, and the pack, stay open (pack_meta)
+    assert mcmeta["pack"]["max_format"] == shader_base.pack_meta.OPEN_FORMAT
+    assert {"min_format": shader_base.OVERLAY_FORMAT, "max_format": shader_base.pack_meta.OPEN_FORMAT,
             "directory": shader_base.OVERLAY.name} in mcmeta["overlays"]["entries"]
     assert shader_base.unresolved_includes(pack) == []
 

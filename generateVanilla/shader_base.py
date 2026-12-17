@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import fluid_signature
+import pack_meta
 import shader_check
 
 BASE_PATH = Path(__file__).resolve().parent.parent / "shaderBase"
@@ -97,8 +98,8 @@ INCLUDE = re.compile(r'#\s*include\s*(?:"([^"\n]*)"|<([^>\n]*)>)')
 
 # 26.3's copies, and the resource pack formats 26.2 and 26.3 have
 OVERLAY = Path(shader_check.OVERLAYS["26.3"])
-OVERLAY_FORMAT = 97
-OLDEST_FORMAT = 88
+OVERLAY_FORMAT = pack_meta.OVERLAYS[OVERLAY.name]
+OLDEST_FORMAT = pack_meta.BASE_FORMAT
 SHADERS_PATH = Path("assets/minecraft/shaders")
 # The includes vanilla 26.3 adds, for its transparency passes and terrain
 VANILLA_INCLUDES_26_3 = VANILLA_INCLUDES | {
@@ -380,26 +381,11 @@ def overlay_files(pack_path) -> dict[Path, bytes]:
 
 
 def mark_overlay(pack_root) -> bool:
-    """Point 26.3 at the pack's overlay in pack.mcmeta, and give the pack the
-    formats from 26.2's to 26.3's. Whether it changed the file."""
-    path = Path(pack_root) / PACK_MCMETA
-    if not path.is_file() or not (Path(pack_root) / OVERLAY).is_dir():
+    """Write pack.mcmeta's formats, overlays and description as every pack
+    has them (pack_meta). Whether it changed the file."""
+    if not (Path(pack_root) / PACK_MCMETA).is_file():
         return False
-    text = path.read_text(encoding="utf-8-sig")
-    data = json.loads(text)
-    before = json.dumps(data, sort_keys=True)
-    pack = data.setdefault("pack", {})
-    pack.setdefault("min_format", min(pack.get("pack_format", OLDEST_FORMAT), OLDEST_FORMAT))
-    if not isinstance(pack.get("max_format"), int) or pack["max_format"] < OVERLAY_FORMAT:
-        pack["max_format"] = OVERLAY_FORMAT
-    entries = data.setdefault("overlays", {}).setdefault("entries", [])
-    entry = next((e for e in entries if e.get("directory") == OVERLAY.name), None)
-    if entry is None:
-        entries.append({"min_format": OVERLAY_FORMAT, "max_format": OVERLAY_FORMAT, "directory": OVERLAY.name})
-    if json.dumps(data, sort_keys=True) == before:
-        return False
-    _write_mcmeta(path, text, data)
-    return True
+    return pack_meta.write(pack_root)
 
 
 def _write_mcmeta(path: Path, text: str, data: dict):
@@ -612,7 +598,7 @@ def sync(pack_root, force=False) -> list[str]:
     if mark_for_sodium(pack_root):
         done.append(f"wrote {PACK_MCMETA}'s sodium.ignored_shaders")
     if mark_overlay(pack_root):
-        done.append(f"wrote {PACK_MCMETA}'s overlay for 26.3")
+        done.append(f"wrote {PACK_MCMETA}'s formats, overlays and description")
     check_imports(pack_root)
     return done
 
@@ -716,7 +702,7 @@ def finish(pack_path, config: Config = None):
     mark_for_sodium(pack_path)
     if (pack_path / OVERLAY).is_dir():
         translate(pack_path)
-        mark_overlay(pack_path)
+    mark_overlay(pack_path)
     check_imports(pack_path)
     check_rules(pack_path)
 
