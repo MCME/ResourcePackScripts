@@ -13,7 +13,8 @@ the pack has. --require-compiler fails when it couldn't compile, as CI wants.
 Minecraft version, and says which are newer than the tested ones.
 
 --minecraft checks for another game version than the tested one: for 26.3,
-the pack's mc26_3 overlay over its assets/, compiled as 26.3 compiles - to
+the pack's mc26_3 overlay over its assets/ (mc26_4 for 26.4), compiled as
+that version compiles - to
 SPIR-V, in every transparency pass - and each program's stages checked to
 meet at the same locations.
 """

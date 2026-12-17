@@ -18,11 +18,16 @@ written by the sync, records each file as it wrote it.
 
 From 26.3 the game compiles its shaders to SPIR-V, which takes them written
 otherwise (#include, a location on every input and output). The packs carry
-26.3's copies in an overlay, mc26_3/, that pack.mcmeta points 26.3 at, over
-assets/ - so one zip serves 26.2 and 26.3. The base's own hand-written ones
-are in shaderBase/mc26_3; every include the game's shaders take - the base's,
-its modules', the hooks and a pack's own - the sync and the build translate
-(to_26_3), and a pack's own core shaders too.
+each newer game version's copies in an overlay (OVERLAYS: mc26_3/, mc26_4/)
+that pack.mcmeta points that version at, over assets/ - so one zip serves
+26.2 and every newer version. Each overlay is whole: it has every shader its
+version needs, not only what differs from the one before. The base's own
+hand-written ones are in shaderBase/<overlay>; every include the game's
+shaders take - the base's, its modules', the hooks and a pack's own - the
+sync and the build translate (to_overlay), and a pack's own core shaders too.
+A translated stage for 26.4 or newer defines MCME_MC_26_4 (and so on for each
+version up to its own), so a shared shader can tell the versions apart where
+the game changed what it tells shaders (text.vsh).
 
 shaderBase/ is a resource pack too, so it can be loaded below a pack checkout
 to work on that pack's shaders without building it. See docs/shader-base.md.
@@ -96,8 +101,11 @@ MOJ_IMPORT = re.compile(r'#\s*moj_import\s*(?:"([^"\n]*)"|<([^>\n]*)>)')
 # and 26.3's, through shaderc
 INCLUDE = re.compile(r'#\s*include\s*(?:"([^"\n]*)"|<([^>\n]*)>)')
 
+# The overlays, oldest first: game version -> folder (shader_check's)
+OVERLAY_VERSIONS = dict(shader_check.OVERLAYS)
+OVERLAYS = [Path(folder) for folder in OVERLAY_VERSIONS.values()]
 # 26.3's copies, and the resource pack formats 26.2 and 26.3 have
-OVERLAY = Path(shader_check.OVERLAYS["26.3"])
+OVERLAY = OVERLAYS[0]
 OVERLAY_FORMAT = pack_meta.OVERLAYS[OVERLAY.name]
 OLDEST_FORMAT = pack_meta.BASE_FORMAT
 SHADERS_PATH = Path("assets/minecraft/shaders")
@@ -106,6 +114,32 @@ VANILLA_INCLUDES_26_3 = VANILLA_INCLUDES | {
     "oit.glsl", "oit_add_transmittance.glsl", "oit_common.glsl", "oit_depth_bounds.glsl",
     "oit_depth_sample.glsl", "oit_sample.glsl", "terrainglobals.glsl", "texture_sampling.glsl",
 }
+# and 26.4
+VANILLA_INCLUDES_26_4 = VANILLA_INCLUDES_26_3 | {"fullscreen_triangle.glsl"}
+# Each overlay's vanilla includes; one not listed has its newest predecessor's
+VANILLA_INCLUDES_BY_OVERLAY = {"mc26_3": VANILLA_INCLUDES_26_3, "mc26_4": VANILLA_INCLUDES_26_4}
+
+
+def overlay_version(overlay) -> str:
+    """The game version an overlay folder is for."""
+    return next(v for v, folder in OVERLAY_VERSIONS.items() if folder == Path(overlay).name)
+
+
+def _version_key(version: str) -> tuple:
+    return tuple(int(part) for part in version.split("."))
+
+
+def overlay_defines(overlay) -> list[str]:
+    """What a translated stage in the overlay defines: MCME_MC_<version> for
+    each version from 26.4 up to its own - "this version or newer"."""
+    own = _version_key(overlay_version(overlay))
+    return [f"MCME_MC_{v.replace('.', '_')}" for v in OVERLAY_VERSIONS
+            if (26, 4) <= _version_key(v) <= own]
+
+
+def vanilla_includes(overlay) -> set[str]:
+    known = [o for o in OVERLAYS[:OVERLAYS.index(Path(Path(overlay).name)) + 1] if o.name in VANILLA_INCLUDES_BY_OVERLAY]
+    return VANILLA_INCLUDES_BY_OVERLAY[known[-1].name] if known else VANILLA_INCLUDES_26_3
 # An input or output declared without a location, as hooks declare theirs
 VARYING = re.compile(r"^([ \t]*)((?:(?:flat|smooth|noperspective|centroid)[ \t]+)*)(in|out)"
                      r"([ \t]+\w+[ \t]+(\w+)[ \t]*(?:\[[^\]\n]*\])?[ \t]*;)", re.M)
@@ -153,8 +187,9 @@ def _files(root: Path) -> list[Path]:
 
 def base_files() -> list[Path]:
     """Every file the base owns, relative to its folder - hooks and its
-    hand-written 26.3 copies included."""
-    return _files(BASE_PATH) + [OVERLAY / p for p in _files(BASE_PATH / OVERLAY)]
+    hand-written copies for each overlay included."""
+    return _files(BASE_PATH) + [overlay / p for overlay in OVERLAYS if (BASE_PATH / overlay).is_dir()
+                                for p in _files(BASE_PATH / overlay)]
 
 
 def module_files(name) -> list[Path]:
@@ -225,12 +260,13 @@ def stale_passes(pack_path, config: Config) -> list[str]:
     return found
 
 
-# --- 26.3's copies ---------------------------------------------------------------
+# --- the overlays' copies -------------------------------------------------------
 
 # The mark of every copy the sync and the build translate, on its first line
 # (a shader stage's second, after its #version): one in a pack's overlay
 # without it is the pack's own, written by hand, and left alone
-TRANSLATED = "// 26.3's copy of assets/{path}, translated by ResourcePackScripts' shader_base.py: don't edit it."
+TRANSLATED = "// {version}'s copy of {source}{path}, translated by ResourcePackScripts' shader_base.py: don't edit it."
+TRANSLATED_MARK = "translated by ResourcePackScripts' shader_base.py"
 # What 26.3's own core shaders all have, after their #version
 SEPARATE_SHADERS = "#extension GL_ARB_separate_shader_objects : require"
 VERSION_LINE = re.compile(r"^[ \t]*#[ \t]*version\b[^\n]*\n", re.M)
@@ -246,14 +282,20 @@ def _include(match) -> str:
 
 
 def to_26_3(text: str, path: str, locations: dict = None) -> str:
-    """The shader at assets/`path` as 26.3 takes it: #include for each
+    """26.3's copy of the shader at assets/`path` (to_overlay)."""
+    return to_overlay(text, path, locations, OVERLAY)
+
+
+def to_overlay(text: str, path: str, locations: dict = None, overlay=OVERLAY, source="assets/") -> str:
+    """The shader at `source``path` as the overlay's game version takes it: #include for each
     #moj_import, and the inputs and outputs named in `locations` (name ->
     location) given theirs. An include loses its #version - shaderc refuses
     one past a shader's first line - and is guarded, as 26.3's are. A stage
     keeps it, gains the extension 26.3's have, and has its other inputs and
     outputs numbered in the order declared, inputs and outputs each after the
     last it gives itself (from 0, as vanilla's are); a fragment shader's
-    inputs take `locations`, its vertex shader's outputs."""
+    inputs take `locations`, its vertex shader's outputs. A stage also
+    defines the overlay's overlay_defines()."""
     stage = path.endswith(STAGE_SUFFIXES)
     locations = locations or {}
     counters = {kind: 1 + max((int(l) for l, k, _, _ in shader_check.LOCATED.findall(_strip_comments(text)) if k == kind), default=-1)
@@ -270,13 +312,14 @@ def to_26_3(text: str, path: str, locations: dict = None) -> str:
         return f"{indent}layout(location = {location}) {qualifiers}{kind}{rest}"
 
     text = VARYING.sub(place, MOJ_IMPORT.sub(_include, text))
-    mark = TRANSLATED.format(path=path) + "\n"
+    mark = TRANSLATED.format(version=overlay_version(overlay), source=source, path=path) + "\n"
     if not stage:
         guard = "MCME_" + re.sub(r"\W", "_", Path(path).name).upper()
         body = VERSION_LINE.sub("", text)
         return f"{mark}#ifndef {guard}\n#define {guard}\n{body}{'' if body.endswith(chr(10)) else chr(10)}#endif\n"
     version = VERSION_LINE.search(text)
     extra = mark + ("" if SEPARATE_SHADERS in text else SEPARATE_SHADERS + "\n")
+    extra += "".join(f"#define {name}\n" for name in overlay_defines(overlay) if not re.search(rf"#\s*define\s+{name}\b", text))
     return text[:version.end()] + extra + text[version.end():] if version else extra + text
 
 
@@ -299,32 +342,44 @@ def _read(path: Path) -> str:
 
 
 def is_translated(path: Path) -> bool:
-    return path.is_file() and TRANSLATED.split("{")[0] in "\n".join(_read(path).splitlines()[:2])
+    return path.is_file() and TRANSLATED_MARK in "\n".join(_read(path).splitlines()[:2])
 
 
 def _outputs(text: str) -> dict:
     return {name: int(location) for location, kind, _, name in shader_check.LOCATED.findall(_strip_comments(text)) if kind == "out"}
 
 
-def overlay_files(pack_path) -> dict[Path, bytes]:
-    """26.3's copies, by path from the pack, translated from assets/ in the
-    pack at `pack_path` as it is on disk with the base in it - but where its
-    overlay has the base's or its own hand-written one: of its core shaders,
-    of its Distant Horizons Blaze3D shaders that import (which 26.3's shaderc
-    compiles, as it does Sodium's), and of the minecraft includes those and
-    Sodium's take. The hooks' inputs and outputs are numbered after the base
-    terrain's last."""
-    pack_path = Path(pack_path)
-    assets, overlay_assets = pack_path / "assets", pack_path / OVERLAY / "assets"
-    shaders, overlay = pack_path / SHADERS_PATH, pack_path / OVERLAY / SHADERS_PATH
+def overlay_files(pack_path, overlay=OVERLAY) -> dict[Path, bytes]:
+    """The overlay's copies, by path from the pack, translated (to_overlay)
+    from the pack at `pack_path` as it is on disk with the base in it: of its
+    core shaders, of its Distant Horizons Blaze3D shaders that import (which
+    shaderc compiles from 26.3, as it does Sodium's), and of the minecraft
+    includes those and Sodium's take. Each from the newest hand-written copy
+    there is - in this overlay (then it's left as it is), else in an older
+    one - or else from assets/. The hooks' inputs and outputs are numbered
+    after the base terrain's last."""
+    pack_path, overlay = Path(pack_path), Path(Path(overlay).name)
+    assets = pack_path / "assets"
+    shaders = pack_path / SHADERS_PATH
+    # this overlay's assets, then the older ones', newest first
+    hands = [pack_path / o / "assets" for o in reversed(OVERLAYS[:OVERLAYS.index(overlay) + 1])]
+    own = hands[0]
 
     def winning(relative):
-        hand = overlay_assets / relative
-        return hand if hand.is_file() and not is_translated(hand) else assets / relative
+        for root in hands:
+            hand = root / relative
+            if hand.is_file() and not is_translated(hand):
+                return hand
+        return assets / relative
+
+    def translated_from(source, relative, locations=None):
+        # where it came from: assets/, or an older overlay's assets/
+        prefix = source.relative_to(pack_path).as_posix()[:-len(relative.as_posix())]
+        return to_overlay(_read(source), relative.as_posix(), locations, overlay, prefix)
 
     # the stages: each vertex shader before its fragment shader, whose inputs
     # take its outputs' locations
-    stages = sorted({p.relative_to(root) for root in (assets, overlay_assets)
+    stages = sorted({p.relative_to(root) for root in (assets, *hands)
                      for folder in ("minecraft/shaders/core", "distanthorizons/shaders")
                      for p in ((root / folder).rglob("*") if (root / folder).is_dir() else [])
                      if p.suffix in STAGE_SUFFIXES and (folder.endswith("core") or "blaze" in p.parts)},
@@ -334,23 +389,25 @@ def overlay_files(pack_path) -> dict[Path, bytes]:
         source = winning(relative)
         key = (relative.parent, relative.stem if relative.parts[0] == "minecraft" else "")
         fragment = relative.suffix in (".fsh", ".frag")
-        if source.is_relative_to(overlay_assets):
+        if source.is_relative_to(own):
             if not fragment:
                 outputs[key] = _outputs(_read(source))
             continue
         text = _read(source)
-        copy = to_26_3(text, relative.as_posix(), outputs.get(key) if fragment else None)
+        copy = translated_from(source, relative, outputs.get(key) if fragment else None)
         if not fragment:
             outputs[key] = _outputs(copy)
         # DH's: only those that need it, the rest as they are
-        if relative.parts[0] == "minecraft" or MOJ_IMPORT.search(_strip_comments(text)) or VARYING.search(_strip_comments(text)):
-            translated[OVERLAY / "assets" / relative] = copy.encode("utf-8")
+        if (relative.parts[0] == "minecraft" or source != assets / relative
+                or MOJ_IMPORT.search(_strip_comments(text)) or VARYING.search(_strip_comments(text))):
+            translated[overlay / "assets" / relative] = copy.encode("utf-8")
 
     # what they reach, and Sodium's chunk shaders, through the overlay's
     # includes where it has them
-    sodium = [Path("sodium/shaders/blocks") / p.name for p in sorted((assets / "sodium/shaders/blocks").glob("*"))]
+    sodium = sorted({Path("sodium/shaders/blocks") / p.name for root in (assets, *hands)
+                     for p in ((root / "sodium/shaders/blocks").glob("*") if (root / "sodium/shaders/blocks").is_dir() else [])})
     seeds = [winning(r) for r in stages + sodium]
-    reached, queue = set(), [n for seed in seeds for n in _imported(_read(seed))]
+    reached, queue = set(), [n for seed in seeds if seed.is_file() for n in _imported(_read(seed))]
     while queue:
         name = queue.pop()
         source = winning(Path("minecraft/shaders/include") / name)
@@ -375,8 +432,9 @@ def overlay_files(pack_path) -> dict[Path, bytes]:
 
     for name in sorted(reached):
         relative = Path("minecraft/shaders/include") / name
-        if winning(relative) == assets / relative:
-            translated[OVERLAY / "assets" / relative] = to_26_3(_read(assets / relative), relative.as_posix(), locations).encode("utf-8")
+        source = winning(relative)
+        if not source.is_relative_to(own):
+            translated[overlay / "assets" / relative] = translated_from(source, relative, locations).encode("utf-8")
     return translated
 
 
@@ -393,11 +451,24 @@ def _write_mcmeta(path: Path, text: str, data: dict):
     path.write_text(json.dumps(data, indent=indent.group(1) if indent else 4) + "\n", encoding="utf-8")
 
 
+def overlays_of(pack_path) -> list[Path]:
+    """The overlays the pack has: those whose folder it has (the base gives
+    every pack each one it has hand-written copies for)."""
+    return [o for o in OVERLAYS if (Path(pack_path) / o).is_dir()]
+
+
 def translate(pack_path) -> list[str]:
-    """Write 26.3's translated copies into the pack (overlay_files), and
-    delete those an earlier one wrote that it no longer takes; what it did."""
+    """Write each overlay's translated copies into the pack (overlay_files),
+    and delete those an earlier one wrote that it no longer takes; what it did."""
     done = []
-    translated = overlay_files(pack_path)
+    for overlay in overlays_of(pack_path):
+        done += _translate(pack_path, overlay)
+    return done
+
+
+def _translate(pack_path, overlay) -> list[str]:
+    done = []
+    translated = overlay_files(pack_path, overlay)
     for relative, content in translated.items():
         target = Path(pack_path) / relative
         if target.is_file() and _same(target.read_bytes(), content):
@@ -405,7 +476,7 @@ def translate(pack_path) -> list[str]:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
         done.append(f"wrote {relative.as_posix()}")
-    folder = Path(pack_path) / OVERLAY / "assets"
+    folder = Path(pack_path) / overlay / "assets"
     for old in sorted(folder.rglob("*")) if folder.is_dir() else []:
         relative = old.relative_to(pack_path)
         if old.suffix in (*SHADER_SUFFIXES, *STAGE_SUFFIXES) and is_translated(old) and relative not in translated:
@@ -700,8 +771,7 @@ def finish(pack_path, config: Config = None):
     (pack_path / MODULES_FILE).parent.mkdir(parents=True, exist_ok=True)
     (pack_path / MODULES_FILE).write_text(modules_glsl(config.modules, passes), encoding="utf-8")
     mark_for_sodium(pack_path)
-    if (pack_path / OVERLAY).is_dir():
-        translate(pack_path)
+    translate(pack_path)
     mark_overlay(pack_path)
     check_imports(pack_path)
     check_rules(pack_path)
@@ -718,27 +788,29 @@ def check_rules(pack_path):
 
 
 def unresolved_includes(pack_path) -> list[str]:
-    """In the pack's 26.3 overlay, every #include of a minecraft include that
-    neither it, the pack's assets/ nor vanilla 26.3 has, and every #moj_import
-    left - 26.3 has none."""
+    """In each of the pack's overlays, every #include of a minecraft include
+    that neither it, the pack's assets/ nor that version's vanilla has, and
+    every #moj_import left - no overlay's version has them."""
     pack_path = Path(pack_path)
-    overlay = pack_path / OVERLAY / SHADERS_PATH
     missing = []
-    for shader in sorted(overlay.rglob("*")) if overlay.is_dir() else []:
-        if shader.suffix not in SHADER_SUFFIXES or not shader.is_file():
-            continue
-        text = _strip_comments(_read(shader))
-        where = shader.relative_to(pack_path).as_posix()
-        for match in MOJ_IMPORT.finditer(text):
-            missing.append(f"{where}:{text.count(chr(10), 0, match.start()) + 1}: #moj_import, which 26.3 doesn't have")
-        for match in INCLUDE.finditer(text):
-            relative, identifier = match.groups()
-            namespace, _, name = (identifier or "").strip().rpartition(":")
-            if relative is not None or (namespace or "minecraft") != "minecraft":
+    for folder in overlays_of(pack_path):
+        overlay = pack_path / folder / SHADERS_PATH
+        version, vanilla = overlay_version(folder), vanilla_includes(folder)
+        for shader in sorted(overlay.rglob("*")) if overlay.is_dir() else []:
+            if shader.suffix not in SHADER_SUFFIXES or not shader.is_file():
                 continue
-            if not ((overlay / "include" / name).is_file() or (pack_path / SHADERS_PATH / "include" / name).is_file()
-                    or name in VANILLA_INCLUDES_26_3):
-                missing.append(f"{where}:{text.count(chr(10), 0, match.start()) + 1}: minecraft:{name}")
+            text = _strip_comments(_read(shader))
+            where = shader.relative_to(pack_path).as_posix()
+            for match in MOJ_IMPORT.finditer(text):
+                missing.append(f"{where}:{text.count(chr(10), 0, match.start()) + 1}: #moj_import, which {version} doesn't have")
+            for match in INCLUDE.finditer(text):
+                relative, identifier = match.groups()
+                namespace, _, name = (identifier or "").strip().rpartition(":")
+                if relative is not None or (namespace or "minecraft") != "minecraft":
+                    continue
+                if not ((overlay / "include" / name).is_file() or (pack_path / SHADERS_PATH / "include" / name).is_file()
+                        or name in vanilla):
+                    missing.append(f"{where}:{text.count(chr(10), 0, match.start()) + 1}: minecraft:{name}")
     return missing
 
 

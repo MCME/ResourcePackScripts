@@ -458,7 +458,7 @@ OVERLAY_SHADERS = shader_base.OVERLAY / shader_base.SHADERS_PATH
 def test_an_include_for_26_3_loses_its_version_and_imports_by_include():
     text = shader_base.to_26_3("#version 330\n#moj_import <fog.glsl>\n#moj_import <minecraft:water.glsl>\nfloat x;\n", "minecraft/shaders/include/a.glsl")
     lines = text.splitlines()
-    assert shader_base.TRANSLATED.split("{")[0] in lines[0]
+    assert lines[0] == shader_base.TRANSLATED.format(version="26.3", source="assets/", path="minecraft/shaders/include/a.glsl")
     assert lines[1:] == ["#ifndef MCME_A_GLSL", "#define MCME_A_GLSL",
                          "#include <minecraft:fog.glsl>", "#include <minecraft:water.glsl>", "float x;", "#endif"]
 
@@ -490,10 +490,11 @@ def test_sync_writes_26_3_copies_and_points_26_3_at_them(pack):
     sky = (pack / OVERLAY_SHADERS / "core/sky.vsh").read_text()
     assert "#include <minecraft:fog.glsl>" in sky and "layout(location = 0) out float a;" in sky
     mcmeta = json.loads((pack / "pack.mcmeta").read_text())
-    # the newest overlay the pack has, and the pack, stay open (pack_meta)
+    # 26.3's runs up to the next overlay's first format; the newest, and the pack, stay open (pack_meta)
     assert mcmeta["pack"]["max_format"] == shader_base.pack_meta.OPEN_FORMAT
-    assert {"min_format": shader_base.OVERLAY_FORMAT, "max_format": shader_base.pack_meta.OPEN_FORMAT,
+    assert {"min_format": shader_base.OVERLAY_FORMAT, "max_format": shader_base.pack_meta.OVERLAYS["mc26_4"] - 1,
             "directory": shader_base.OVERLAY.name} in mcmeta["overlays"]["entries"]
+    assert mcmeta["overlays"]["entries"][-1]["max_format"] == shader_base.pack_meta.OPEN_FORMAT
     assert shader_base.unresolved_includes(pack) == []
 
 
@@ -502,7 +503,41 @@ def test_sync_keeps_a_26_3_copy_written_by_hand_and_drops_one_no_longer_taken(pa
     hand = pack / OVERLAY_SHADERS / "core/sky.vsh"
     _write(hand, "#version 330\n// by hand\n")
     stale = pack / OVERLAY_SHADERS / "include/gone.glsl"
-    _write(stale, shader_base.TRANSLATED.format(path="minecraft/shaders/include/gone.glsl") + "\n")
+    _write(stale, shader_base.TRANSLATED.format(version="26.3", source="assets/", path="minecraft/shaders/include/gone.glsl") + "\n")
     shader_base.sync(pack)
     assert hand.read_text() == "#version 330\n// by hand\n"
     assert not stale.exists()
+
+
+# --- 26.4 ----------------------------------------------------------------------
+
+OVERLAY_26_4 = Path("mc26_4")
+
+
+def test_a_stage_for_26_4_says_so_and_one_for_26_3_doesnt():
+    source = "#version 330\nin vec3 Position;\n"
+    newer = shader_base.to_overlay(source, "minecraft/shaders/core/sky.vsh", overlay=OVERLAY_26_4)
+    assert "#define MCME_MC_26_4" in newer.splitlines()[1:4]
+    assert "26.4's copy of assets/minecraft/shaders/core/sky.vsh" in newer
+    assert "MCME_MC_" not in shader_base.to_26_3(source, "minecraft/shaders/core/sky.vsh")
+    # an include doesn't: the stage that takes it does
+    include = shader_base.to_overlay("float x;\n", "minecraft/shaders/include/a.glsl", overlay=OVERLAY_26_4)
+    assert "#define MCME_MC" not in include
+
+
+def test_each_overlay_is_whole_and_takes_the_newest_hand_written_copy(pack):
+    (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"pack_format": 88, "description": "x 1.0"}}))
+    _write(pack / "assets/minecraft/shaders/core/sky.vsh", "#version 330\n#moj_import <minecraft:fog.glsl>\nin vec3 Position;\n")
+    _write(pack / "assets/minecraft/shaders/core/stars.vsh", "#version 330\nin vec3 Position;\n")
+    # a pack's own 26.3 copy, written by hand: 26.4's is made from it, not from assets/
+    _write(pack / OVERLAY_SHADERS / "core/stars.vsh", "#version 330\nlayout(location = 0) in vec3 Position;\n// by hand\n")
+    shader_base.sync(pack)
+    for overlay in shader_base.OVERLAYS:
+        assert (pack / overlay / TERRAIN_VSH).read_text() == (shader_base.BASE_PATH / overlay / TERRAIN_VSH).read_text()
+        assert "#include <minecraft:fog.glsl>" in (pack / overlay / shader_base.SHADERS_PATH / "core/sky.vsh").read_text()
+    stars = (pack / OVERLAY_26_4 / shader_base.SHADERS_PATH / "core/stars.vsh").read_text()
+    assert "// by hand" in stars and "26.4's copy of mc26_3/assets/" in stars
+    assert (pack / OVERLAY_SHADERS / "core/stars.vsh").read_text().endswith("// by hand\n")
+    entries = json.loads((pack / "pack.mcmeta").read_text())["overlays"]["entries"]
+    assert [e["directory"] for e in entries] == [o.name for o in shader_base.OVERLAYS]
+    assert shader_base.unresolved_includes(pack) == []
