@@ -5,7 +5,8 @@
 # were tested on. Weekly it runs against the newest Sodium and DH too, and
 # notes which are newer than the tested ones - that run doesn't fail the
 # repository, it's a heads-up. A pack with a 26.3 overlay (mc26_3/) is checked
-# for 26.3 as well, as 26.3 compiles it.
+# for 26.3 as well, as 26.3 compiles it, and one with a 26.4 overlay (mc26_4/)
+# for 26.4.1.
 #
 # The same file in every pack repository, as .github/workflows/check-shaders.yml;
 # its master copy is ResourcePackScripts/ci/check-shaders.yml.
@@ -66,3 +67,9 @@ jobs:
       - name: Check for 26.3
         if: hashFiles('pack/mc26_3/**') != ''
         run: python scripts/generateVanilla/checkShaders.py pack --fetch tested --minecraft 26.3 --require-compiler
+
+      # 26.4 with the newest Sodium and DH for it: the pack's mc26_4/ carries
+      # its own copies of Sodium's shaders, so they're checked against it
+      - name: Check for 26.4
+        if: hashFiles('pack/mc26_4/**') != ''
+        run: python scripts/generateVanilla/checkShaders.py pack --fetch latest --minecraft 26.4.1 --require-compiler

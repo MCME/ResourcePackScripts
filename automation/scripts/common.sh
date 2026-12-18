@@ -149,14 +149,25 @@ copy_pack() {
     cp -f -r "$1"/* release || stop "Couldn't copy $1 into release/ (see above). Nothing was published."
 }
 
+# Write the release's tag and the game versions into release/pack.mcmeta's
+# description (generateVanilla/pack_meta.py), as every zip shows them in game;
+# its formats stay the build's. A pack.mcmeta
+# that can't be read stays as it is, with a warning
+stamp_release() {
+    [ -f release/pack.mcmeta ] || return 0
+    python3 "$automation/../generateVanilla/pack_meta.py" release --tag "$tag" --description-only >/dev/null \
+        || warn "Couldn't write $tag into release/pack.mcmeta (see above); the zip keeps the description it had."
+}
+
 # Zip release/'s contents into <zip>, next to release/; the arguments after the
 # zip's name are 7z's. 7-Zip's report goes to the output, where the wrapper
 # reads it. The zip an earlier release left is removed first, so a failed
-# build can never publish it
+# build can never publish it. Its pack.mcmeta gets the tag first (stamp_release)
 zip_release() {
     zip=$1
     shift
     rm -f "$zip"
+    stamp_release
     (cd release && 7z a -y "$zip" "$@")
     case $? in
     0) ;;

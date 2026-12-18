@@ -61,8 +61,15 @@ DEFINES = {
 # game sorts transparency itself (OIT, RenderPipelines): twice for alpha
 # only, then for colour.
 SPIRV_FROM = (26, 3)
-_OIT = ["OIT", "OIT_WAVELET_RANK 2", "OIT_COEFF_COUNT 8", "OIT_COEFF_ATTACHMENT_COUNT 2"]
-OIT_PASSES = [_OIT + ["OIT_ALPHA_ONLY", "OIT_DEPTH_BOUNDS"], _OIT + ["OIT_ALPHA_ONLY", "OIT_TRANSMITTANCE"], _OIT + ["OIT_ACCUMULATE"]]
+
+
+def _oit_passes(common):
+    """The three passes of transparency the game sorts itself, each with the defines all three share."""
+    return [common + ["OIT_ALPHA_ONLY", "OIT_DEPTH_BOUNDS"], common + ["OIT_ALPHA_ONLY", "OIT_TRANSMITTANCE"],
+            common + ["OIT_ACCUMULATE"]]
+
+
+OIT_PASSES = _oit_passes(["OIT", "OIT_WAVELET_RANK 2", "OIT_COEFF_COUNT 8", "OIT_COEFF_ATTACHMENT_COUNT 2"])
 _TERRAIN = [[], ["ALPHA_CUTOUT 0.5"]] + [["ALPHA_CUTOUT 0.1"] + p for p in OIT_PASSES]
 SPIRV_DEFINES = {
     ("minecraft", "core/terrain"): _TERRAIN + [d + ["MULTIDRAW_TERRAIN"] for d in _TERRAIN],
@@ -75,8 +82,61 @@ SPIRV_DEFINES = {
         for cutout in ([], ["ALPHA_CUTOUT 0.5"], *(["ALPHA_CUTOUT 0.01"] + p for p in OIT_PASSES))
     ],
 }
-# The overlay a pack keeps a game version's own copies in, over its assets/
-OVERLAYS = {"26.3": "mc26_3"}
+
+# 26.4 (RenderPipelines.terrain, finishDynamicPipeline): terrain reads its
+# vertices from a buffer (PER_*_INCREMENT: texels of 16 bytes - a face is 32
+# bytes, a baked face 128). Each pipeline is compiled when first drawn, for
+# every combination of the options: Improved Fog (IMPROVED_FOG, with
+# CLOUDS_IN_FOG when transparency is sorted too), multidraw, the boat's water
+# mask (translucent only) and the OIT passes, which now bin depth.
+OIT_PASSES_26_4 = _oit_passes(["OIT", "OIT_NUMBER_OF_DEPTH_BINS 8", "OIT_TRANSMITTANCE_TARGET_COUNT 2"])
+_FOG_26_4 = [[], ["IMPROVED_FOG"], ["IMPROVED_FOG", "CLOUDS_IN_FOG"]]
+_TRANSLUCENT_26_4 = [["ALPHA_CUTOUT 0.1"] + p for p in [[]] + OIT_PASSES_26_4]
+_TERRAIN_26_4 = [
+    ["PER_FACE_INCREMENT 2", "PER_BAKED_FACE_INCREMENT 8", "PER_BAKED_FACE_VERTEX_INCREMENT 2"] + variant + fog + draw
+    for variant in [[], ["ALPHA_CUTOUT 0.5"]] + _TRANSLUCENT_26_4 + [t + ["CHECK_WATER_MASK"] for t in _TRANSLUCENT_26_4]
+    for fog in _FOG_26_4
+    for draw in ([], ["MULTIDRAW_TERRAIN"])
+]
+SPIRV_DEFINES_26_4 = {
+    ("minecraft", "core/terrain"): _TERRAIN_26_4,
+    ("minecraft", "core/particle"): [[]] + OIT_PASSES_26_4,
+    ("minecraft", "core/text"): [[], ["AFFECTED_BY_FOG_AND_LIGHT"]] + [["AFFECTED_BY_FOG_AND_LIGHT"] + p for p in OIT_PASSES_26_4],
+    # Sodium 0.9.4 (SodiumTerrainPipelines): no USE_FOG or vertex compression
+    # define any more; its fog and water mask the game's way
+    ("sodium", "blocks/block_layer_opaque"): [
+        sphere + cutout + fog
+        for sphere in ([], ["USE_SPHERICAL_FOG"])
+        for cutout in ([], ["ALPHA_CUTOUT 0.5"], *(["ALPHA_CUTOUT 0.01"] + p for p in [[]] + OIT_PASSES_26_4),
+                       *(["ALPHA_CUTOUT 0.01", "CHECK_WATER_MASK"] + p for p in [[]] + OIT_PASSES_26_4))
+        for fog in _FOG_26_4
+    ],
+}
+# The defines each game version compiles with, from that version on
+SPIRV_DEFINES_BY_VERSION = {(26, 3): SPIRV_DEFINES, (26, 4): SPIRV_DEFINES_26_4}
+# The overlay a pack keeps a game version's own copies in, over its assets/,
+# from that version on (26.4.1 loads mc26_4)
+OVERLAYS = {"26.3": "mc26_3", "26.4": "mc26_4"}
+
+
+def _version_tuple(minecraft_version) -> tuple:
+    return tuple(int(p) for p in re.findall(r"\d+", str(minecraft_version))[:2])
+
+
+def overlay_for(minecraft_version):
+    """The overlay folder the game version loads: the newest one from a version at or below it."""
+    if not minecraft_version:
+        return None
+    mine = _version_tuple(minecraft_version)
+    fitting = [(_version_tuple(v), name) for v, name in OVERLAYS.items() if _version_tuple(v) <= mine]
+    return max(fitting)[1] if fitting else None
+
+
+def spirv_defines(minecraft_version) -> dict:
+    """The defines table the game version compiles with."""
+    mine = _version_tuple(minecraft_version)
+    fitting = [v for v in SPIRV_DEFINES_BY_VERSION if v <= mine]
+    return SPIRV_DEFINES_BY_VERSION[max(fitting)] if fitting else SPIRV_DEFINES
 
 # DH's post-processing programs (OpenGL renderer) without a vertex shader of their own
 DH_SHARED_VERTEX = "shared/gl/quad_apply.vert"
@@ -211,7 +271,7 @@ def is_spirv(minecraft_version) -> bool:
 def shader_roots(pack_path, minecraft_version=None) -> list:
     """The pack's assets/ folders the game reads for that version, the first winning."""
     roots = [Path(pack_path) / "assets"]
-    overlay = OVERLAYS.get(minecraft_version)
+    overlay = overlay_for(minecraft_version)
     if overlay:
         roots.insert(0, Path(pack_path) / overlay / "assets")
     return roots
@@ -229,6 +289,13 @@ class Sources:
         self.assets = self.roots[-1]
         self.spirv = is_spirv(minecraft_version)
         self.jars = {jar_id: zipfile.ZipFile(path) for jar_id, path in jars.items()}
+
+    def originals(self) -> "Sources":
+        """The same, without the pack: the game's and the mods' own shaders."""
+        bare = object.__new__(Sources)
+        bare.__dict__.update(self.__dict__)
+        bare.roots = []
+        return bare
 
     def original(self, namespace: str, path: str):
         """The shader as the game or a mod has it, or None."""
@@ -456,7 +523,10 @@ def _glslang(glslang: str, text: str, stage: str, spirv=False, preprocess=False)
         source.write_text(text, encoding="utf-8")
         flags = ["-V", "--target-env", "vulkan1.2", "--amb", "-o", str(Path(folder) / "out.spv")] if spirv else []
         if preprocess:
-            flags = ["-E"] + [f for f in flags if f != "-o"][:4]
+            # glslang refuses -E with -V ("can't use -E when linking is
+            # selected"), which left every preprocessed text empty: define
+            # what -V would instead
+            flags = ["-E"] + (["-DVULKAN=100"] if spirv else [])
         result = subprocess.run([glslang, *flags, "-S", stage, str(source)], capture_output=True, text=True)
     if preprocess:
         return result.stdout if result.returncode == 0 else ""
@@ -477,11 +547,15 @@ def located(glslang: str, text: str, stage: str, qualifier: str) -> dict:
     return found
 
 
-def check_interface(glslang: str, texts: dict, vanilla_vertex: str = None) -> list:
+def check_interface(glslang: str, texts: dict, vanilla_vertex: str = None, every_attribute=False) -> list:
     """Where the fragment shader reads a location the vertex shader doesn't
     write as that same variable - with SPIR-V, stages meet by location alone -
     and where the vertex shader takes an attribute at another location than
-    vanilla's of the same name, which the game feeds."""
+    vanilla's of the same name, which the game feeds. every_attribute: also
+    one vanilla's doesn't take at all, which the game doesn't feed (26.4's
+    terrain reads its vertices from a buffer: no Position, Color, UV0, UV2).
+    Only for shaders whose original declares its attributes itself, as the
+    game's do - Sodium's come from an include."""
     outs, ins = located(glslang, texts["vert"], "vert", "out"), located(glslang, texts["frag"], "frag", "in")
     problems = []
     if vanilla_vertex is not None:
@@ -489,6 +563,9 @@ def check_interface(glslang: str, texts: dict, vanilla_vertex: str = None) -> li
         for location, (type_, name) in sorted(located(glslang, texts["vert"], "vert", "in").items()):
             if name in theirs and theirs[name] != location:
                 problems.append(f"attribute {name} is at location {location}, vanilla's at {theirs[name]}")
+            elif every_attribute and name not in theirs:
+                problems.append(f"attribute {name} (location {location}) isn't one the game feeds"
+                                + (f": vanilla's takes {', '.join(sorted(theirs))}" if theirs else ": vanilla's takes none"))
     for location, (type_, name) in sorted(ins.items()):
         if location not in outs:
             problems.append(f"location {location} ({type_} {name}) isn't written by the vertex shader")
@@ -497,12 +574,22 @@ def check_interface(glslang: str, texts: dict, vanilla_vertex: str = None) -> li
     return problems
 
 
+def _original_problems(glslang, sources: Sources, namespace, vertex, fragment, defines) -> list:
+    """check_interface's problems with the game's or the mod's own program, if it has both stages."""
+    bare = sources.originals()
+    try:
+        texts = {"vert": bare.expand(namespace, vertex, defines), "frag": bare.expand(namespace, fragment, defines)}
+    except (FileNotFoundError, KeyError):
+        return []
+    return check_interface(glslang, texts, sources.original(namespace, vertex), every_attribute=namespace == "minecraft")
+
+
 def compile_pack(pack_path, sources: Sources, glslang=None, context=None) -> Report:
     report = Report()
     seen = {}
     for namespace, vertex, fragment in programs(pack_path, sources):
         spirv = sources.spirv_for(namespace, vertex or fragment)
-        table = SPIRV_DEFINES if spirv else DEFINES
+        table = spirv_defines(sources.version) if spirv else DEFINES
         key = (vertex or fragment).rsplit(".", 1)[0]
         variants = table.get((namespace, key)) or table.get((namespace, (fragment or vertex).rsplit(".", 1)[0])) or [[]]
         for defines in variants:
@@ -528,7 +615,13 @@ def compile_pack(pack_path, sources: Sources, glslang=None, context=None) -> Rep
                 elif seen.get((namespace, path, tuple(defines))):
                     failed = True
             if spirv and glslang and not failed and len(texts) == 2:
-                for problem in check_interface(glslang, texts, sources.original(namespace, vertex)):
+                problems = check_interface(glslang, texts, sources.original(namespace, vertex),
+                                           every_attribute=namespace == "minecraft")
+                if problems:
+                    # what the game's or the mod's own shaders have too isn't the pack's
+                    # (Sodium 0.9.2 reads v_FragDistance without USE_FOG, which writes it)
+                    problems = [p for p in problems if p not in _original_problems(glslang, sources, namespace, vertex, fragment, defines)]
+                for problem in problems:
                     report.problems.append(f"{label}: {problem}")
                     failed = True
             # SPIR-V: no driver of ours takes it as the game hands it over

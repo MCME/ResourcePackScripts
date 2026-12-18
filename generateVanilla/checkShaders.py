@@ -13,7 +13,8 @@ the pack has. --require-compiler fails when it couldn't compile, as CI wants.
 Minecraft version, and says which are newer than the tested ones.
 
 --minecraft checks for another game version than the tested one: for 26.3,
-the pack's mc26_3 overlay over its assets/, compiled as 26.3 compiles - to
+the pack's mc26_3 overlay over its assets/ (mc26_4 for 26.4), compiled as
+that version compiles - to
 SPIR-V, in every transparency pass - and each program's stages checked to
 meet at the same locations.
 """
@@ -33,7 +34,7 @@ parser.add_argument("--fetch", choices=("tested", "latest"), help="Download the 
 parser.add_argument("--cache", default=str(Path.home() / ".cache" / "mcme-shaders"), help="Where --fetch keeps them.")
 parser.add_argument("--no-driver", action="store_true", help="Don't link on an OpenGL driver even with moderngl.")
 parser.add_argument("--require-compiler", action="store_true", help="Fail when glslang isn't there.")
-parser.add_argument("--minecraft", help="The game version to check for (26.3: its overlay, compiled to SPIR-V), in place of the tested one.")
+parser.add_argument("--minecraft", help="The game version to check for (26.3, 26.4.1: its overlay, compiled to SPIR-V as it compiles), in place of the tested one.")
 parser.add_argument("--verbose", action="store_true", help="List every program that passed.")
 args = parser.parse_args()
 

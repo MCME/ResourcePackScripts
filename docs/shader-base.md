@@ -121,6 +121,19 @@ CI runs it on every pack with an overlay. Sodium and DH are checked for 26.3 onc
 
 **Distant Horizons on 26.3.** DH 3.3.4's shaders are the same as 3.3.3's. A pack's DH OpenGL shaders are loaded by the MCME mod, which fills in `#moj_import` and `#include` alike. On 26.3, the `minecraft:` includes it pulls in come from the overlay.
 
+### 26.4
+
+26.4 (format 104) gets its own overlay, `mc26_4/`. Each overlay is whole: `mc26_3/` runs from 97 to 103 and `mc26_4/` from 104 up, open, so the game loads one or the other, never both. The sync and the build write both from the same 26.2 files. What 26.4 changed:
+
+- **Terrain reads its own vertices.** There are no `Position`, `Color`, `UV0` or `UV2` attributes: `terrain.vsh` decodes each vertex from `TerrainVertexBuffer` by `gl_VertexIndex`, as vanilla's does. The base's 26.4 `terrain.vsh` (`shaderBase/mc26_4/`) puts what it reads into globals with the old names first thing in `main`, so the includes and the hooks read them as before. `UV2` comes out as 0-240, as before.
+- **The water mask.** Translucent terrain is also compiled with `CHECK_WATER_MASK`, to drop the water inside a boat. The base's 26.4 `terrain.fsh` does that. 26.4's own terrain fog fades into the sky (`IMPROVED_FOG`); the packs keep their own fog for now.
+- **Text** is compiled with `AFFECTED_BY_FOG_AND_LIGHT` for the world's text and with nothing for the GUI's and the see-through text, where 26.2 and 26.3 had `IS_GUI` and `IS_SEE_THROUGH`. Every translated 26.4 stage defines `MCME_MC_26_4` (a later overlay defines each version's from 26.4 up to its own), so `text.vsh` tells the versions apart; on 26.4 it tells the GUI's text by its orthographic projection.
+- **Sodium 0.9.4** draws relative to the camera's place within its block (`u_CameraOffset`), always has fog, and calls the fade factor `v_fadeFactor`. The base's 26.4 Sodium copies are 26.3's merged onto 0.9.4's own, with Sodium's own `fog.glsl` and `globals.glsl` (the base's in `assets/` are 0.9.2's, which would hide 0.9.4's).
+- **A pipeline's samplers.** A shader may only declare samplers its pipeline binds. In the alpha-only transparency passes, 26.4's particles have no `Sampler2`, so a pack's `particle.vsh` guards it with `#ifndef OIT_ALPHA_ONLY`, as vanilla's does. glslang can't see this: only the game does.
+- **Distant Horizons 3.4.1** changed its LOD terrain shaders: a new vertex format (`vPositionAndMeta`, `materialNormalTile`, `offsetData`, `uvNormal`), model texture coordinates, and the camera split into a block and a fraction. A pack's own overrides of them need 26.4 copies written by hand in its `mc26_4/` (Mordor's are).
+
+The overlay takes each file from the newest hand-written copy there is: the pack's own in `mc26_4/`, else one in an older overlay (translated again), else the 26.2 one in `assets/`.
+
 ## Hooks
 
 The terrain shaders import five hook files, after the water and the modules. The base's are empty. A pack overrides one by shipping its own, in its root `assets/minecraft/shaders/include/`, so that both the Sodium and the Vanilla zip get it. The same hook file serves vanilla's `terrain.*` and Sodium's `block_layer_opaque.*`.
