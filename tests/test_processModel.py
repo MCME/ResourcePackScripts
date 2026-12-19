@@ -86,14 +86,11 @@ def test_process_mcme_rotation_updates_model_name(tmp_path, axis, angle):
             False,
             False,
         )
-    assert mock_convert.call_args.args[3] == (axis, angle)
+    assert mock_convert.call_args.args[3] == ((axis, angle),)
     assert model_data["model"] == f"mcme:some/model_{axis}_{angle}"
 
 
-def test_process_mcme_multiple_rotations_warns_and_bakes_the_first(tmp_path, capsys):
-    """Only one axis can be baked in, so the rest are dropped - loudly, since
-    they have already been popped off the entry."""
-    model_data = {"model": "mcme:some/model", "x": 90, "y": 180}
+def _process_rotated(tmp_path, model_data):
     with patch.object(objmc_conversion, "convert_sodium_model") as mock_convert:
         processModel.process(
             tmp_path / "in",
@@ -104,13 +101,40 @@ def test_process_mcme_multiple_rotations_warns_and_bakes_the_first(tmp_path, cap
             False,
             False,
         )
+    return mock_convert.call_args.args[3]
 
-    warning = capsys.readouterr().out
-    assert "WARNING" in warning
-    assert "y=180" in warning
-    # x wins because it is checked first, and y is gone from the entry entirely
-    assert mock_convert.call_args.args[3] == ("x", 90)
-    assert model_data == {"model": "mcme:some/model_x_90"}
+
+def test_process_mcme_multiple_rotations_bakes_them_all_in_order(tmp_path, capsys):
+    """Minecraft turns a model about x, then y, then z, so every turn is baked
+    in that order - whatever order the blockstate lists them in."""
+    model_data = {"model": "mcme:some/model", "y": 180, "x": 90}
+
+    assert _process_rotated(tmp_path, model_data) == (("x", 90), ("y", 180))
+    assert model_data == {"model": "mcme:some/model_x_90_y_180"}
+    assert "WARNING" not in capsys.readouterr().out
+
+
+def test_process_mcme_rotation_of_zero_is_no_rotation(tmp_path):
+    """x=0 must neither be baked as a turn of its own nor keep y from being
+    baked - blockstate tools write it out."""
+    model_data = {"model": "mcme:some/model", "x": 0, "y": 90}
+
+    assert _process_rotated(tmp_path, model_data) == (("y", 90),)
+    assert model_data == {"model": "mcme:some/model_y_90"}
+
+
+def test_process_mcme_only_zero_rotations_are_unrotated(tmp_path):
+    model_data = {"model": "mcme:some/model", "x": 0, "y": 360}
+
+    assert _process_rotated(tmp_path, model_data) is None
+    assert model_data == {"model": "mcme:some/model"}
+
+
+def test_process_mcme_negative_rotation_is_read_as_minecraft_does(tmp_path):
+    model_data = {"model": "mcme:some/model", "y": -90}
+
+    assert _process_rotated(tmp_path, model_data) == (("y", 270),)
+    assert model_data == {"model": "mcme:some/model_y_270"}
 
 
 def test_process_non_mcme_overridden_in_input(tmp_path):
