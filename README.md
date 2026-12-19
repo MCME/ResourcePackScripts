@@ -104,7 +104,7 @@ The `parent` key is no longer read. Since the parent rework (#4), shared parents
 ### How models are converted
 
 - **`mcme:` models:** every blockstate or item entry that names an `mcme:` model is baked by objmc. The result is `assets/mcme/models/<model>.json` plus a texture under `assets/mcme/textures/`.
-- **Rotations:** an entry's `x`, `y` or `z` rotation is baked into the model. The tool rotates the `.obj` before objmc sees it, and the files get a suffix such as `<model>_y_90`. Only one axis can be baked, so if an entry has several, the first of `x`, `y` and `z` is used and the rest are dropped with a warning.
+- **Rotations:** an entry's `x`, `y` or `z` rotation is baked into the model. The tool rotates the `.obj` before objmc sees it, and the files get a suffix such as `<model>_y_90`. An entry turned about several axes gets them all, in the game's order (x, then y, then z), and a suffix naming each: `<model>_x_180_y_90`.
 - **Shared parents:** an `.obj` named `parent` or `…_parent`, optionally numbered, is shared. For example `leaves_parent.obj` or `parent_2.obj`. Sharing happens when two models read the same one, at the same y-rotation, and bake to textures of the same size. Their geometry is then stored once, in a model named after the `.obj`, such as `leaves_parent.json`. **Give every texture used with one parent `.obj` the same size**: a mismatch can corrupt other models' geometry (see [Shared parents](docs/conversion.md#shared-parents)).
 - **Other models** (`minecraft:` and other namespaces): the tool follows the model's parent chain and copies every model and texture along it that the pack overrides. Models the pack doesn't override are left to the client's own copy.
 - **Animated textures:** a texture with an `animation` `.png.mcmeta` gets one copy of the bake per frame, stacked, so the model stays animated. See [Animated textures](docs/conversion.md#animated-textures).
@@ -118,11 +118,10 @@ A problem with one model normally doesn't stop the run. The tool prints a `WARNI
 |---|---|
 | `Missing model file: …` | A model is named that neither the pack nor vanilla has. |
 | `Expected model file not found: …` | An `mcme:` model has no model JSON. |
-| `Multiple rotations for …` | Only the first rotation axis was baked. |
 | `… shares parent group … but its baked texture is …` | Same parent `.obj` but a different texture size. Fix it: it can corrupt other models. |
 | `… leads outside the pack - skipping …` | A path or symlink in the pack points outside it. Fix the pack. |
 | `Rotation … is not a number` | The entry's rotation isn't a number, so the model is skipped. |
-| `Missing assets folder` / `Missing vanilla overrides folder` | The pack has no such folder. The rest is still generated. |
+| `Missing assets folder` | The pack has no `assets/` folder. The rest is still generated. |
 | `Unrecognised texture value for …` | A model's `textures` entry has a form the tool doesn't know. |
 
 objmc's own errors, such as a model too big to encode, appear after `Error running process script` together with objmc's output. That model is skipped.

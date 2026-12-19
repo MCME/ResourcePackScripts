@@ -162,7 +162,6 @@ These live in `assets/minecraft/blockstates/` and `assets/minecraft/items/`, and
 ```
 
 - **Put the most important models first in a list.** The Lite variant keeps only the first two of every list.
-- **Rotate around one axis only.** The Vanilla variant can bake an `x`, `y` *or* `z` rotation into a model, not two. With `x` and `y` on one entry, `y` is dropped with a warning. Make a pre-rotated model instead.
 - **Rotations must be numbers.**
 - **Only blocks and items that exist in Minecraft 26.2 reach the Vanilla and Lite variants** (see [Known limits](#known-limits)).
 
@@ -309,7 +308,6 @@ As of October 2026. The pack name is the name in the server config, with its exa
 ## Known limits
 
 - **Blocks newer than Minecraft 26.2 are dropped from the Vanilla and Lite variants.** The converter walks the block and item list of the vanilla resources it is given, and the server gives it 26.2's. The fix is on the server side: give it the resources of the version the packs are for.
-- **Only one rotation axis per model entry** is baked (see [above](#blockstates-and-item-definitions)).
 - **Only `1_…` overlay folders** reach the Vanilla variant. An overlay named for a newer version, such as `26_2`, would be dropped.
 - **No biome tint on baked models.** The Vanilla variant strips `tintindex`, so baked grass and leaves don't take the biome colour.
 - **The Sodium-Footprints zip swaps only `activator_rail.png`**, not `activator_rail_on.png` as the other Footprints zips do.

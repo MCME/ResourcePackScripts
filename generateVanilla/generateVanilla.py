@@ -182,12 +182,10 @@ elif not leads_outside_pack(input_path / "assets"):
 
 # apply vanilla overrides on top (these take priority over main assets)
 vanilla_override_path = input_path / constants.RELATIVE_VANILLA_OVERRIDES_PATH
+# Most packs have none, so this is no warning: a line in every release's
+# warnings would only hide the ones that matter
 if not vanilla_override_path.is_dir():
-    print(
-        f"WARNING!!! Missing vanilla overrides folder: {vanilla_override_path} - "
-        "no overrides to apply",
-        flush=True,
-    )
+    print(f"No vanilla overrides folder ({vanilla_override_path}), nothing to override", flush=True)
 vanilla_assets = vanilla_override_path / "assets"
 if vanilla_assets.exists() and not leads_outside_pack(vanilla_assets):
     shutil.copytree(
