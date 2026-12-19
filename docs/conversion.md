@@ -141,9 +141,9 @@ A YAML file next to the model JSON, with the same name. Every key is optional.
 
 A blockstate entry's `x`, `y` or `z` rotation is baked into the model:
 
-- **Only one axis.** The first of `x`, `y`, `z` is used. The others are dropped with the warning `Multiple rotations`.
+- **Every axis.** The turns are applied in the order the game applies them: `x`, then `y`, then `z`. The suffix names each one: `blade1x1_x_180_y_90`.
 - **The rotation must be a number.**
-- **Each rotation is a separate bake** with a suffix: `pine_leaves_y_90`. Even `y: 0` makes its own `_y_0` bake.
+- **Each rotation is a separate bake** with a suffix: `pine_leaves_y_90`. Angles are read as the game reads them: `0` (or `360`) is no turn, so it makes no bake of its own, and `-90` is `270`.
 - **The `.obj` is rotated around the block's centre** (0.5, 0.5, 0.5) in a temporary copy. The pack's file isn't touched.
 
 ## Shared parents

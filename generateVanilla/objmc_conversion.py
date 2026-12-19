@@ -117,13 +117,18 @@ class _ParentGroup:
     texture_size: tuple[int, int]
 
 
+# A model entry's rotation: its (axis, angle) turns, in the order Minecraft
+# applies them (x, then y, then z), none of them 0. None when unrotated.
+Rotation = tuple[tuple[str, float], ...]
+
+
 # The suffix identifying a rotated variant of a model. Shared by the rotated
-# .obj, the converted model and its texture, so they all have to agree.
-def rotation_suffix(rotation: tuple[str, float] | None):
+# .obj, the converted model and its texture, so they all have to agree. A
+# single turn gives `_y_90`, several give `_x_90_y_180`.
+def rotation_suffix(rotation: Rotation | None):
     if rotation is None:
         return ""
-    axis, angle = rotation
-    return f"_{axis}_{angle}"
+    return "".join(f"_{axis}_{angle}" for axis, angle in rotation)
 
 
 # Where a shared parent is written, relative to the output pack. Checked when
@@ -159,7 +164,7 @@ class ConversionPlan:
     """Everything the conversion needs, settled before objmc is involved."""
 
     model_path: str
-    rotation: tuple[str, float] | None
+    rotation: Rotation | None
     suffix: str
     # The .obj objmc reads. For a rotated model this is a temporary file written
     # by rotate_obj into a directory of its own, removed with it afterwards;
@@ -603,14 +608,18 @@ def _geometry_parent_identifier(plan: ConversionPlan) -> str | None:
     rotation of it groups under the plain name; everything else groups under a
     per-rotation variant named `_1_<n>`, matching only when the same axis and
     angle recur (rotations sharing every other axis or a non-positive angle
-    all fall back to the plain, unrotated name).
+    all fall back to the plain, unrotated name). A turn about several axes
+    groups under nothing: no other conversion is known to share its geometry,
+    so it keeps its own.
     """
     if not _is_parent_obj(plan.obj_model_path):
         return None
     base_name = plan.obj_model_path
     if plan.rotation is None or plan.omnidirectional_parent:
         return base_name
-    axis, angle = plan.rotation
+    if len(plan.rotation) > 1:
+        return None
+    ((axis, angle),) = plan.rotation
     if axis != "y" or angle <= 0:
         return base_name
     if not bool(re.search(r"_[0-9]+$", base_name)):
@@ -830,7 +839,7 @@ def convert_sodium_model(
     input_path,
     output_path,
     model_path,
-    rotation: tuple[str, float] | None,
+    rotation: Rotation | None,
     objmc_path,
     compress,
     debug,
@@ -845,7 +854,6 @@ def convert_sodium_model(
         _convert(output_path, plan, objmc_path, compress, debug)
         return
 
-    axis, angle = plan.rotation
     # objmc has no rotation of its own, so the rotation is baked into a
     # temporary .obj for it to read. That goes in a directory of its own, never
     # beside the source .obj: the input pack is only ever read, so no file in it
@@ -856,7 +864,12 @@ def convert_sodium_model(
         rotated_obj = Path(temp_dir) / (
             plan.source_obj_file.stem + plan.suffix + constants.OBJ_MODEL_EXTENSION
         )
-        rotate_obj.rotate_obj_file(plan.source_obj_file, rotated_obj, axis, -angle)
+        # Each turn negated, as the client turns a model the other way round
+        rotate_obj.rotate_obj_file(
+            plan.source_obj_file,
+            rotated_obj,
+            [(axis, -angle) for axis, angle in plan.rotation],
+        )
         _convert(
             output_path, replace(plan, obj_file=rotated_obj), objmc_path, compress, debug
         )

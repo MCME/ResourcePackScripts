@@ -174,7 +174,8 @@ def test_a_pack_without_a_vanilla_folder_is_still_generated(tmp_path, pack):
     output, out = _generate(tmp_path, pack)
 
     assert (output / "assets/mcme/textures/font/glyph.png").read_bytes() == b"GLYPH"
-    assert "WARNING!!! Missing vanilla overrides folder" in out
+    assert "No vanilla overrides folder" in out
+    assert "WARNING" not in out
 
 
 def test_a_pack_without_an_assets_folder_is_still_generated(tmp_path, pack):

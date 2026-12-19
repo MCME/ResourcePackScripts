@@ -112,7 +112,6 @@ The run's summary counts the lines that start with `WARNING!` as warnings, the r
 | `Missing .mtl file …` | The model's `.mtl` (its own name, or `mtl_override`) doesn't exist. Model skipped. | Add the `.mtl`, or fix `mtl_override`. |
 | `Missing texture for …` | Neither the `.objmeta` nor the `.mtl` names a texture, or `map_Kd` isn't at the start of its line. Model skipped. | Add a `map_Kd` line or a `texture:` key. |
 | `Error running process script` + objmc's output | objmc failed on this model: no faces, texture narrower than 8 pixels, a vertex more than 128 blocks out, a missing texture file. Model skipped. | Read objmc's message under it, fix the model or texture. |
-| `Multiple rotations for …` | A blockstate entry rotates around two axes. Only the first is baked. | Make a pre-rotated model and use one rotation. |
 | `Rotation … is not a number` | Model skipped. | Use a number: 90, 180, 270. |
 | `… shares parent group … but its baked texture is …` | Models using one shared parent `.obj` have textures of different sizes. **Can corrupt other models' geometry** (see [Shared parents](conversion.md#shared-parents)). | Make every texture used with that `.obj` the same size. |
 | `… does not divide into WxH frames - baking it unanimated` | An animated texture's sheet doesn't split evenly into frames. | Fix the sheet size, or `width` and `height` in its `.mcmeta`. |
@@ -123,7 +122,7 @@ The run's summary counts the lines that start with `WARNING!` as warnings, the r
 | `Unrecognised texture value for …` | A model's `textures` entry has a form the tool doesn't know. Texture not copied. | Use a plain identifier or `{"sprite": …}`. |
 | `Error parsing objmeta file …` | YAML error in a `.objmeta`. The defaults are used. | Fix the YAML. |
 | `… leads outside the pack - skipping …` | A path or symlink points outside the pack. | Fix the pack: no links outside it. |
-| `Missing assets folder` / `Missing vanilla overrides folder` | The pack has no `assets/` or no `vanilla/`. | Expected for a pack without `vanilla/`; otherwise check the path. |
+| `Missing assets folder` | The pack has no `assets/`. | Check the path. |
 | A `Traceback` | The converter stopped (see [What stops a run](conversion.md#what-stops-a-run-and-what-doesnt)). The release ends with `ERROR: generateVanilla stopped`, and nothing is published. | Fix the file named in the last lines, release again. |
 
 Two things go wrong **without any message**:
