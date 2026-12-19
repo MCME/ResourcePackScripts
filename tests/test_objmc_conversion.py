@@ -188,7 +188,7 @@ def test_convert_model_rotation_creates_and_cleans_rotated_obj(tmp_path):
     ):
         # rotate_obj_file must actually create the rotated file so the pipeline can
         # continue and the cleanup step at the end can unlink it.
-        def _fake_rotate(src, dst, axis, angle):
+        def _fake_rotate(src, dst, rotations):
             Path(dst).write_text("# rotated obj")
 
         mock_rotate.side_effect = _fake_rotate
@@ -197,16 +197,15 @@ def test_convert_model_rotation_creates_and_cleans_rotated_obj(tmp_path):
             input_path,
             output_path,
             "props/lamp",
-            ("y", 90),
+            (("y", 90),),
             objmc_path,
             False,
             False,
         )
 
     mock_rotate.assert_called_once()
-    _, dst, axis, angle = mock_rotate.call_args.args
-    assert axis == "y"
-    assert angle == -90  # the conversion negates the angle
+    _, dst, rotations = mock_rotate.call_args.args
+    assert rotations == [("y", -90)]  # the conversion negates the angle
     # The rotated .obj should have been cleaned up
     assert not Path(dst).exists()
 
@@ -435,7 +434,7 @@ def test_convert_model_rotation_leaves_the_input_pack_untouched(tmp_path):
 
     with patch.object(subprocess, "run", side_effect=_make_fake_objmc()) as run:
         objmc_conversion.convert_sodium_model(
-            input_path, output_path, "props/lamp", ("y", 90), objmc_path, False, False
+            input_path, output_path, "props/lamp", (("y", 90),), objmc_path, False, False
         )
 
     assert _snapshot(input_path) == before
@@ -744,3 +743,59 @@ def test_objmc_keeps_header_and_pointers_nearly_opaque(tmp_path):
     assert pointer[3] == objmc.POINTER_ALPHA
     # the pointer holds its own column and row
     assert (pointer[0] * 16 + (pointer[1] >> 4), (pointer[1] & 15) * 256 + pointer[2]) == (0, 2)
+
+
+def test_convert_model_bakes_every_turn_of_a_multi_axis_rotation(tmp_path):
+    """A model turned about x and y gets both baked into its .obj, in order,
+    and its own name for the pair."""
+    input_path, output_path, objmc_path = _setup_basic_convert_inputs(tmp_path)
+
+    with (
+        patch.object(subprocess, "run", side_effect=_make_fake_objmc()),
+        patch.object(objmc_conversion.rotate_obj, "rotate_obj_file") as mock_rotate,
+    ):
+        mock_rotate.side_effect = lambda src, dst, rotations: Path(dst).write_text("#")
+        objmc_conversion.convert_sodium_model(
+            input_path,
+            output_path,
+            "props/lamp",
+            (("x", 90), ("y", 180)),
+            objmc_path,
+            False,
+            False,
+        )
+
+    assert mock_rotate.call_args.args[2] == [("x", -90), ("y", -180)]
+    out_model = (
+        output_path
+        / constants.RELATIVE_SODIUM_MODELS_PATH
+        / "props/lamp_x_90_y_180.json"
+    )
+    assert out_model.exists()
+
+
+@pytest.mark.parametrize(
+    "rotation,expected",
+    [
+        (None, "props/lamp_parent"),
+        ((("y", 90),), "props/lamp_parent_1_2"),
+        ((("x", 90),), "props/lamp_parent"),
+        ((("x", 90), ("y", 90)), None),
+    ],
+)
+def test_parent_grouping_by_rotation(rotation, expected):
+    """Only one turn about y has a parent variant of its own; a turn about
+    several axes shares geometry with nothing."""
+    plan = objmc_conversion.ConversionPlan(
+        model_path="props/lamp",
+        rotation=rotation,
+        suffix=objmc_conversion.rotation_suffix(rotation),
+        obj_file=Path("lamp_parent.obj"),
+        source_obj_file=Path("lamp_parent.obj"),
+        texture_file=Path("lamp.png"),
+        output_model_file=Path("out.json"),
+        output_texture_file=Path("out.png"),
+        output_texture_path="props/lamp",
+        obj_model_path="props/lamp_parent",
+    )
+    assert objmc_conversion._parent_identifier(plan) == expected

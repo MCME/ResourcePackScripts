@@ -149,26 +149,18 @@ def convert_model_entry(
             )
             return
 
-    # Every rotation is removed from the model entry, whether or not it gets
-    # applied. The applied one is baked into the converted model, so the client
-    # must not rotate it a second time.
+    # Every rotation is removed from the model entry and baked into the
+    # converted model, so the client must not rotate it a second time. They are
+    # kept in the order Minecraft applies them, x then y then z
+    # (Quadrant.fromXYZAngles), and as Minecraft reads them: modulo 360, so a
+    # turn of 0 is none and -90 is 270.
     rotations = []
     for axis in ("x", "y", "z"):
         angle = model_entry.pop(axis, None)
-        if angle is not None:
-            rotations.append((axis, angle))
+        if angle is not None and angle % 360:
+            rotations.append((axis, angle % 360))
 
-    # Only one axis can be baked in, so the rest are lost entirely
-    if len(rotations) > 1:
-        applied_axis, applied_angle = rotations[0]
-        dropped = ", ".join(f"{axis}={angle}" for axis, angle in rotations[1:])
-        print(
-            f"WARNING!!! Multiple rotations for {model_path}: baking "
-            f"{applied_axis}={applied_angle} and dropping {dropped}",
-            flush=True,
-        )
-
-    rotation = rotations[0] if rotations else None
+    rotation = tuple(rotations) or None
 
     objmc_conversion.convert_sodium_model(
         input_path, output_path, model_path, rotation, objmc_path, compress, debug

@@ -24,34 +24,34 @@ def rotate(vertex, axis, angle):
         raise ValueError("Invalid axis. Needs to be 'x', 'y' or 'z'.")
 
 
-def process_obj_line(line, axis, angle):
-    """Rotates all data of a single line."""
+def process_obj_line(line, rotations):
+    """Applies every (axis, angle) turn, in order, to one `v` or `vn` line.
+
+    A position turns about the block centre; a normal is a direction, so it
+    turns about the origin.
+    """
     parts = line.split()
-    x, y, z = float(parts[1])-0.5, float(parts[2])-0.5, float(parts[3])-0.5
-    rotated = rotate((x, y, z), axis, angle)
+    centre = 0.5 if parts[0] == "v" else 0.0
+    vertex = tuple(float(value) - centre for value in parts[1:4])
+    for axis, angle in rotations:
+        vertex = rotate(vertex, axis, angle)
+    rotated = " ".join(str(value + centre) for value in vertex)
+    return f"{parts[0]} {rotated}\n"
 
-    return f"{parts[0]} {rotated[0]+0.5} {rotated[1]+0.5} {rotated[2]+0.5}\n"
 
-
-def rotate_obj_file(input_file, output_file, axis, angle):
-    """Rotates all vertices and normals of a .obj file."""
-    # input_file = str(input_path / file_path)
-    # base_name, ext = os.path.splitext(input_file)
-    # output_file = output_path / Path(f"{base_name}_{axis}_{angle}{ext}")
-
-    with open(input_file, 'r') as file:
+def rotate_obj_file(input_file, output_file, rotations):
+    """Turns all vertices and normals of a .obj file by each (axis, angle) in
+    `rotations`, in order: Minecraft turns a model about x, then y, then z."""
+    with open(input_file, "r") as file:
         lines = file.readlines()
 
-    with open(output_file, 'w') as file:
+    with open(output_file, "w") as file:
         for line in lines:
-            if line.startswith('v ') or line.startswith('vn '):  # Vertices und Normalen bearbeiten
-                rotated_line = process_obj_line(line, axis, angle)
-                file.write(rotated_line)
+            if line.startswith("v ") or line.startswith("vn "):
+                file.write(process_obj_line(line, rotations))
             else:
                 # don't change other lines
                 file.write(line)
-
-    # print(f"File saved: {output_file}")
 
 
 if __name__ == "__main__":
@@ -73,4 +73,4 @@ if __name__ == "__main__":
         sys.exit(1)
 
     # do rotation
-    rotate_obj_file(main_input_file, main_input_file, main_axis, main_angle)
+    rotate_obj_file(main_input_file, main_input_file, [(main_axis, main_angle)])
